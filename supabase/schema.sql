@@ -3,12 +3,6 @@
 -- + une planification optionnelle (jour / semaine / mois).
 -- État FINAL (avec connexion). Pour une base existante, utilise plutôt les fichiers migration-*.sql.
 
-
-
-
-
-
-
 create table if not exists bullet_items (
   id          uuid primary key default gen_random_uuid(),
   parent_id   uuid references bullet_items(id) on delete cascade,
@@ -154,6 +148,8 @@ create table if not exists bullet_collections (
   emoji      text,
   color      text not null default '#cdb4db',
   kind       text not null default 'list' check (kind in ('list', 'dump')),
+  format     text not null default 'checklist' check (format in ('checklist', 'bullets', 'numbered', 'note')),
+  content    text,
   position   double precision not null default 0,
   created_at timestamptz not null default now()
 );

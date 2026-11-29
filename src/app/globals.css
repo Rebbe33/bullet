@@ -1862,6 +1862,45 @@ mark {
   overflow-wrap: anywhere;
 }
 
+.entry-marker {
+  color: var(--muted);
+  min-width: 1.4em;
+  text-align: right;
+}
+
+.fmt-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.fmt {
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.fmt.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.coll-note {
+  width: 100%;
+  min-height: 55vh;
+  margin: 8px 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  line-height: 1.55;
+  resize: vertical;
+  font: inherit;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
 .entry-note {
   width: 100%;
   margin-top: 6px;

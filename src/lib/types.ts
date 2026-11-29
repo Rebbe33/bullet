@@ -77,8 +77,14 @@ export interface Collection {
   emoji: string | null;
   color: string;
   kind: 'list' | 'dump';
+  /** mise en page : liste à cocher, puces, numérotée, ou note libre */
+  format: CollectionFormat;
+  /** texte de la note libre */
+  content: string | null;
   position: number;
 }
+
+export type CollectionFormat = 'checklist' | 'bullets' | 'numbered' | 'note';
 
 export interface CollectionItem {
   id: string;
