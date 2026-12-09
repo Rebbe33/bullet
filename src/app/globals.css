@@ -2146,3 +2146,110 @@ mark {
   font-size: 0.65rem;
   color: var(--muted);
 }
+
+/* ----- bloc « Mon bullet du jour » dans l'agenda ----- */
+.day-tracker .dt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+}
+
+.dt-summary {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.dt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.wh {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  text-align: center;
+}
+
+.wh th.today {
+  color: var(--accent);
+}
+
+.wh-name {
+  text-align: left;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wh-cell,
+.wh-val {
+  display: block;
+  width: 100%;
+  max-width: 34px;
+  height: 26px;
+  margin: 0 auto;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 0;
+  font-size: 0.75em;
+  line-height: 24px;
+  color: #3b3a38;
+}
+
+.wh-cell.on,
+.wh-val[style] {
+  border-color: transparent;
+}
+
+.wh-mood {
+  font-size: 1.1em;
+}
+
+.wh-goal {
+  color: var(--muted);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.wh-goal.ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.mh {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mh li {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.mh-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.mh-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}

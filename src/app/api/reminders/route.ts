@@ -117,6 +117,38 @@ export async function GET(req: Request) {
       if (digest) for (const s of userSubs) await push(s, { ...digest, tag: 'digest', url: '/agenda' });
     }
 
+    // 4) le soir (à partir de 20h30) : rappel de remplir le bullet du jour, seulement s'il reste quelque chose
+    if (now.minutes >= 20 * 60 + 30 && now.minutes < 23 * 60) {
+      const [{ data: hs }, { data: ls }, { data: dn }] = await Promise.all([
+        sb.from('bullet_habits').select('id').eq('user_id', uid).eq('archived', false),
+        sb.from('bullet_habit_logs').select('habit_id').eq('user_id', uid).eq('day', now.date),
+        sb.from('bullet_days').select('mood').eq('user_id', uid).eq('day', now.date).maybeSingle(),
+      ]);
+      const logged = new Set((ls ?? []).map((l: { habit_id: string }) => l.habit_id));
+      const habitsLeft = (hs ?? []).filter((h: { id: string }) => !logged.has(h.id)).length;
+      const moodLeft = !dn?.mood;
+      const total = (hs ?? []).length;
+      if ((habitsLeft > 0 || moodLeft) && (total > 0 || moodLeft) && (await claim(`evening:${uid}:${now.date}`))) {
+        const parts = [
+          moodLeft ? 'humeur à choisir' : null,
+          habitsLeft > 0 ? `${habitsLeft} habitude${habitsLeft > 1 ? 's' : ''} pas cochée${habitsLeft > 1 ? 's' : ''}` : null,
+        ].filter(Boolean);
+        for (const s of userSubs)
+          await push(s, { title: '🌸 Ton bullet du jour', body: parts.join(' · '), tag: 'evening', url: '/agenda' });
+      }
+    }
+
+    // 5) dimanche soir : la revue de la semaine
+    if (
+      new Date(`${now.date}T12:00:00Z`).getUTCDay() === 0 &&
+      now.minutes >= 18 * 60 &&
+      now.minutes < 22 * 60 &&
+      (await claim(`revue:${uid}:${now.date}`))
+    ) {
+      for (const s of userSubs)
+        await push(s, { title: '📋 Revue de la semaine', body: 'Un petit bilan, et prépare la semaine qui arrive ?', tag: 'revue', url: '/revue' });
+    }
+
     // 3) la veille d'un ménage (entre 18h et 22h) : matériel à emporter
     if (now.minutes >= 18 * 60 && now.minutes < 22 * 60) {
       const gs = await gitesDemain();

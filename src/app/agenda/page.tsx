@@ -24,6 +24,8 @@ import { AppointmentAdd } from '@/components/AppointmentAdd';
 import { TaskRow } from '@/components/TaskRow';
 import { ExtList } from '@/components/ExtList';
 import { useExternal, type ExtEntry } from '@/lib/external';
+import { TrackProvider } from '@/lib/track';
+import { DayTracker, MonthHabits, WeekHabits } from '@/components/DayTracker';
 
 type Mode = 'jour' | 'semaine' | 'mois';
 
@@ -149,6 +151,14 @@ function PeriodBlock({ title, hint, kind, items, onAdd, onAddPriority, onTitleCl
 }
 
 export default function AgendaPage() {
+  return (
+    <TrackProvider>
+      <AgendaInner />
+    </TrackProvider>
+  );
+}
+
+function AgendaInner() {
   const { items, index, birthdays, loading, addItem, schedule } = useStore();
   const external = useExternal();
   const [mode, setMode] = useState<Mode>('jour');
@@ -405,6 +415,7 @@ export default function AgendaPage() {
             onAdd={add({ type: 'month', date: monthStart })}
             onAddPriority={addPriority({ type: 'month', date: monthStart })}
           />
+          <MonthHabits monthStart={monthStart} />
         </>
       )}
 
@@ -418,6 +429,7 @@ export default function AgendaPage() {
             onAdd={add(weekSched)}
             onAddPriority={addPriority(weekSched)}
           />
+          <WeekHabits weekStart={weekStart} />
           {weekMonths.map((m) => (
             <PeriodBlock
               key={m}
@@ -459,6 +471,7 @@ export default function AgendaPage() {
             onAdd={add({ type: 'day', date: anchor })}
             onAddAppt={addAppt(anchor)}
           />
+          <DayTracker day={anchor} />
           <PeriodBlock
             title={`Semaine ${isoWeek(weekStart)}`}
             hint={weekLabel(weekStart)}

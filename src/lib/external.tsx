@@ -2,12 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getSupabase } from './supabase';
-import { addDaysISO, daysBetween } from './ext-logic';
+import { daysBetween } from './ext-logic';
 import { todayISO } from './dates';
 
 export interface ExtEntry {
   key: string;
-  kind: 'gite' | 'menage' | 'plantes' | 'maison' | 'chien';
+  kind: 'gite' | 'menage' | 'plantes' | 'chien';
   icon: string;
   title: string;
   detail?: string[];
@@ -27,9 +27,6 @@ interface GiteRes {
   personnes: number | null;
   notes: string | null;
   menageDone: boolean;
-  materiel?: string[];
-  enCours?: boolean;
-  suivante?: { arrivee: string; personnes: number | null; locataire: string } | null;
 }
 interface Plantes {
   count: number;
@@ -52,7 +49,6 @@ const Ctx = createContext<Ext>({ loaded: false, errors: [], entriesOn: () => [] 
 const URLS = {
   gite: process.env.NEXT_PUBLIC_URL_GITES,
   plantes: process.env.NEXT_PUBLIC_URL_PLANTES,
-  maison: process.env.NEXT_PUBLIC_URL_MENAGE,
   chien: process.env.NEXT_PUBLIC_URL_VANYA,
 };
 
@@ -60,7 +56,6 @@ const URLS = {
 export function ExternalProvider({ children }: { children: ReactNode }) {
   const [gites, setGites] = useState<GiteRes[]>([]);
   const [plantes, setPlantes] = useState<Plantes | null>(null);
-  const [maison, setMaison] = useState<{ total: number; restantes: number } | null>(null);
   const [dogs, setDogs] = useState<DogReminder[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -73,14 +68,13 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       const res = await fetch('/api/ext/agenda', {
         headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
       });
-      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; maison?: { total: number; restantes: number } | null; errors?: string[]; error?: string };
+      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; errors?: string[]; error?: string };
       if (!res.ok) {
         // 503 = pas encore configuré : on reste discret
         if (res.status !== 503) errs.push(j.error ?? 'liaison projet A');
       } else {
         setGites(j.gites ?? []);
         setPlantes(j.plantes ?? null);
-        setMaison(j.maison ?? null);
         errs.push(...(j.errors ?? []));
       }
     } catch {
@@ -125,10 +119,6 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
           out.push({ key: `dep-${r.id}`, kind: 'gite', icon: '🏡', title: `Départ · ${r.gite}`, detail: [who], url: URLS.gite });
 
         // ménage : le jour du départ ; s'il n'est pas validé, il reste affiché jusqu'à 3 jours après
-        const emporter = !r.menageDone && !r.enCours && r.materiel?.length ? `🧳 À emporter : ${r.materiel.join(', ')}` : null;
-        const prochaine = r.suivante
-          ? `👥 Prochaine arrivée : ${r.suivante.personnes ? `${r.suivante.personnes} pers.` : 'nb de personnes non renseigné'} (le ${r.suivante.arrivee.slice(8, 10)}/${r.suivante.arrivee.slice(5, 7)})`
-          : 'Pas de réservation ensuite';
         const late = daysBetween(r.depart, today);
         const showLate = iso === today && !r.menageDone && late > 0 && late <= 3;
         if (r.depart === iso || showLate) {
@@ -137,34 +127,12 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             kind: 'menage',
             icon: '🧹',
             title: `Ménage · ${r.gite}`,
-            detail: r.menageDone ? undefined : [emporter, prochaine, 'À valider dans l\'appli gîtes'].filter((x): x is string => !!x),
+            detail: r.menageDone ? undefined : ['À valider dans l\'appli gîtes'],
             done: r.menageDone,
             late: showLate && r.depart !== iso ? `départ il y a ${late} j` : undefined,
             url: URLS.gite,
           });
         }
-      }
-
-      // la veille d'un ménage : rappel du matériel à préparer
-      for (const r of gites) {
-        if (r.menageDone || iso < today || addDaysISO(r.depart, -1) !== iso) continue;
-        out.push({
-          key: `eve-${r.id}`,
-          kind: 'menage',
-          icon: '🧳',
-          title: `Demain : ménage · ${r.gite}`,
-          detail: [
-            r.suivante
-              ? `👥 Prépare pour ${r.suivante.personnes ? `${r.suivante.personnes} pers.` : '? pers.'} (arrivée le ${r.suivante.arrivee.slice(8, 10)}/${r.suivante.arrivee.slice(5, 7)})`
-              : 'Pas de réservation ensuite',
-            r.enCours
-              ? 'Ménage déjà commencé dans l\'appli gîtes'
-              : r.materiel?.length
-                ? `🧳 À emporter : ${r.materiel.join(', ')}`
-                : 'Pas de matériel particulier',
-          ],
-          url: URLS.gite,
-        });
       }
 
       if (iso === today && plantes && plantes.count > 0) {
@@ -173,19 +141,8 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
           kind: 'plantes',
           icon: '🌱',
           title: `Plantes · ${plantes.count} soin${plantes.count > 1 ? 's' : ''} à faire`,
+          detail: plantes.groups.map((g) => `${g.emoji} ${g.label} : ${g.plants.join(', ')}`),
           url: URLS.plantes,
-        });
-      }
-
-      if (iso === today && maison && maison.total > 0) {
-        const r = maison.restantes;
-        out.push({
-          key: 'maison',
-          kind: 'maison',
-          icon: '🏠',
-          title: r > 0 ? `Ménage maison · ${r} tâche${r > 1 ? 's' : ''} à faire` : 'Ménage maison',
-          done: r === 0,
-          url: URLS.maison,
         });
       }
 
@@ -204,7 +161,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       }
       return out;
     },
-    [gites, plantes, maison, dogs]
+    [gites, plantes, dogs]
   );
 
   const value = useMemo(() => ({ loaded, errors, entriesOn }), [loaded, errors, entriesOn]);

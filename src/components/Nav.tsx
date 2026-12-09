@@ -7,8 +7,8 @@ import { useStore } from '@/lib/store';
 import { MONTH_MOTIFS } from '@/lib/moods';
 
 const MORE = [
+  { href: '/suivi', label: '🌸 Suivi' },
   { href: '/annee', label: '🎨 Année' },
-  { href: '/collections', label: '📚 Collections' },
   { href: '/anniversaires', label: '🎂 Anniversaires' },
   { href: '/revue', label: '📋 Revue de la semaine' },
   { href: '/reglages', label: '⚙ Réglages' },
@@ -32,7 +32,7 @@ export function Nav() {
         <nav>
           {link('/agenda', 'Agenda')}
           {link('/objectifs', 'Objectifs')}
-          {link('/suivi', 'Suivi')}
+          {link('/collections', 'Collections')}
           <span className="more-wrap">
             <button className={'more-btn' + (moreActive ? ' active' : '')} onClick={() => setMore((m) => !m)} aria-label="Plus">
               ⋯
