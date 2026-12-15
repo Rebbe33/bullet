@@ -37,8 +37,8 @@ function CollectionForm({
       }}
     >
       <div className="hf-row">
-        <input className="hf-emoji" value={emoji} maxLength={4} placeholder="📚" aria-label="Emoji" onChange={(e) => setEmoji(e.target.value)} />
-        <input className="hf-name" value={title} autoFocus placeholder="Nom (ex. Livres à lire)" onChange={(e) => setTitle(e.target.value)} />
+        <input className="hf-emoji" defaultValue={emoji} maxLength={4} placeholder="📚" aria-label="Emoji" onChange={(e) => setEmoji(e.target.value)} />
+        <input className="hf-name" defaultValue={title} dir="ltr" autoComplete="off" autoFocus placeholder="Nom (ex. Livres à lire)" onChange={(e) => setTitle(e.target.value)} />
       </div>
       <div className="fmt-picker" role="group" aria-label="Mise en page">
         {FORMATS.map((f) => (
@@ -131,7 +131,7 @@ function Entry({ e, dump, format, index }: { e: CollectionItem; dump: boolean; f
 
 function FreeNote({ col }: { col: Collection }) {
   const c = useCollections();
-  const [text, setText] = useState(col.content ?? '');
+  const text = col.content ?? '';
   const saved = useRef(col.content ?? '');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = (v: string) => {
@@ -149,10 +149,10 @@ function FreeNote({ col }: { col: Collection }) {
   return (
     <textarea
       className="coll-note"
-      value={text}
+      dir="ltr"
+      defaultValue={text}
       placeholder="Écris librement : les retours à la ligne et les espaces sont conservés."
       onChange={(ev) => {
-        setText(ev.target.value);
         if (timer.current) clearTimeout(timer.current);
         const v = ev.target.value;
         timer.current = setTimeout(() => flush(v), 800);

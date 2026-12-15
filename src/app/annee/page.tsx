@@ -23,7 +23,7 @@ function Pixels({ year }: { year: number }) {
   const counts = MOODS.map((m) => ({
     ...m,
     n: [...t.days.values()].filter((d) => d.day.startsWith(`${year}-`) && d.mood === m.value).length,
-  }));
+  })).filter((c) => c.n > 0);
   const total = counts.reduce((a, c) => a + c.n, 0);
 
   return (

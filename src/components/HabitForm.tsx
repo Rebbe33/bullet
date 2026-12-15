@@ -43,7 +43,7 @@ export function HabitForm({
       <div className="hf-row">
         <input
           className="hf-emoji"
-          value={emoji}
+          defaultValue={emoji}
           maxLength={4}
           placeholder="🧘"
           aria-label="Emoji"
@@ -51,7 +51,9 @@ export function HabitForm({
         />
         <input
           className="hf-name"
-          value={name}
+          defaultValue={name}
+          dir="ltr"
+          autoComplete="off"
           autoFocus
           placeholder="Nom (ex. Yoga)"
           onChange={(e) => setName(e.target.value)}
@@ -64,7 +66,8 @@ export function HabitForm({
         </select>
         {kind === 'number' ? (
           <input
-            value={unit}
+            defaultValue={unit}
+            dir="ltr"
             placeholder="Unité (h, verres…)"
             onChange={(e) => setUnit(e.target.value)}
           />

@@ -135,7 +135,7 @@ create table if not exists bullet_habit_logs (
 create table if not exists bullet_days (
   user_id   uuid not null default auth.uid() references auth.users(id) on delete cascade,
   day       date not null,
-  mood      smallint check (mood between 1 and 5),
+  mood      smallint check (mood between 1 and 99),
   gratitude text,
   primary key (user_id, day)
 );
