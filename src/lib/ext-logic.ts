@@ -177,11 +177,15 @@ export interface LearnDomain {
 
 export interface LearnItem {
   domain: string;
+  /** identifiants, pour ouvrir SkillForge directement au bon endroit */
+  domainId: string;
   icon: string | null;
   /** nom du palier (le groupe qui contient le prochain pas) */
   palier: string;
+  groupId: string;
   /** texte du prochain pas à faire */
   step: string;
+  stepId: string;
   /** avancement dans ce palier */
   groupDone: number;
   groupTotal: number;
@@ -193,19 +197,21 @@ export interface LearnItem {
 }
 
 /** Premier pas non coché (dans l'ordre de l'arbre), avec son palier ; null si tout est fait */
-export function nextStep(tree: LearnNode[] | null | undefined): { palier: string; step: string; groupDone: number; groupTotal: number } | null {
-  const walk = (nodes: LearnNode[], parent: string): ReturnType<typeof nextStep> => {
+export function nextStep(
+  tree: LearnNode[] | null | undefined
+): { palier: string; groupId: string; step: string; stepId: string; groupDone: number; groupTotal: number } | null {
+  const walk = (nodes: LearnNode[], parent: string, parentId: string): ReturnType<typeof nextStep> => {
     const steps = nodes.filter((n) => n.type === 'step');
     const first = steps.find((n) => !n.done);
     if (first)
-      return { palier: parent, step: first.name, groupDone: steps.filter((n) => n.done).length, groupTotal: steps.length };
+      return { palier: parent, groupId: parentId, step: first.name, stepId: first.id, groupDone: steps.filter((n) => n.done).length, groupTotal: steps.length };
     for (const g of nodes.filter((n) => n.type === 'group')) {
-      const r = walk(g.children ?? [], g.name);
+      const r = walk(g.children ?? [], g.name, g.id);
       if (r) return r;
     }
     return null;
   };
-  return walk(tree ?? [], '');
+  return walk(tree ?? [], '', '');
 }
 
 export function countSteps(tree: LearnNode[] | null | undefined): { done: number; total: number } {
@@ -300,6 +306,7 @@ export function learnItem(d: LearnDomain, today: string, tracking = false): Lear
   const { done, total } = countSteps(d.tree);
   return {
     domain: d.name,
+    domainId: d.id,
     icon: d.icon,
     ...n,
     done,

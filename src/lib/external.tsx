@@ -68,6 +68,18 @@ const URLS = {
   chien: process.env.NEXT_PUBLIC_URL_VANYA,
 };
 
+/** Adresse de SkillForge avec des paramètres (ouvre directement le bon cours / écran) */
+function withParams(base: string | undefined, params: Record<string, string>): string | undefined {
+  if (!base) return undefined;
+  try {
+    const u = new URL(base);
+    for (const [k, v] of Object.entries(params)) if (v) u.searchParams.set(k, v);
+    return u.toString();
+  } catch {
+    return base;
+  }
+}
+
 /** Garde en mémoire ce que les autres applis affichent (lecture seule), et le recharge au retour sur l'appli */
 export function ExternalProvider({ children }: { children: ReactNode }) {
   const [gites, setGites] = useState<GiteRes[]>([]);
@@ -213,7 +225,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             title: it.doneToday ? `${label} · ${it.domain}` : `${label} · ${it.domain} · ${cut(it.palier || 'prochain pas', 60)}`,
             detail: it.doneToday ? undefined : [`${it.groupDone}/${it.groupTotal} dans ce palier · ${cut(it.step, 110)}`],
             done: it.doneToday,
-            url: URLS.learn,
+            url: withParams(URLS.learn, { domain: it.domainId, group: it.groupId, step: it.stepId }),
           });
         if (learn.focus) line(learn.focus, 'learn-focus', learn.focus.icon || '📚', 'Apprendre');
         if (learn.decouverte) line(learn.decouverte, 'learn-disc', '🎲', 'Découverte');
@@ -225,7 +237,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             icon: '🔁',
             title: rv.due > 0 ? `Révision du jour · ${rv.due} carte${rv.due > 1 ? 's' : ''}` : 'Révision du jour',
             done: rv.due === 0,
-            url: URLS.learn,
+            url: withParams(URLS.learn, { view: 'reviews' }),
           });
       }
 
