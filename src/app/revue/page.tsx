@@ -6,10 +6,12 @@ import { isDone } from '@/lib/tree';
 import { addDays, isoWeek, mondayOf, toISO, todayISO, weekLabel } from '@/lib/dates';
 import { QuickAdd } from '@/components/QuickAdd';
 import { TaskRow } from '@/components/TaskRow';
+import { useExternal } from '@/lib/external';
 
 /** Revue de la semaine : bilan, ce qui reste à faire (reporter / retirer), priorités de la suivante */
 export default function RevuePage() {
   const { items, index, loading, schedule, addItem } = useStore();
+  const { learnDays } = useExternal();
   const [monday, setMonday] = useState(() => mondayOf(todayISO()));
   if (loading) return <p className="muted">Chargement…</p>;
 
@@ -50,6 +52,14 @@ export default function RevuePage() {
   const postponeAll = () => left.forEach((i) => postpone(i.id));
 
   const planned = accomplished.length + left.length;
+  const learnWeek = Array.from({ length: 7 }, (_, k) => learnDays[addDays(monday, k)]).reduce(
+    (a: { n: number; focus: number; days: number }, e) => ({
+      n: a.n + (e?.n ?? 0),
+      focus: a.focus + (e?.focus ?? 0),
+      days: a.days + (e?.n ? 1 : 0),
+    }),
+    { n: 0, focus: 0, days: 0 }
+  );
 
   return (
     <>
@@ -90,6 +100,12 @@ export default function RevuePage() {
             </>
           )}
         </p>
+        {learnWeek.n > 0 && (
+          <p>
+            📚 <b>{learnWeek.n}</b> pas d'apprentissage sur {learnWeek.days} jour{learnWeek.days > 1 ? 's' : ''}
+            {learnWeek.focus > 0 && ` (dont ${learnWeek.focus} en tatouage)`}
+          </p>
+        )}
         {accomplished.length > 0 ? (
           <ul className="review-done">
             {accomplished.map((i) => (

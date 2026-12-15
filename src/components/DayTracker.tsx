@@ -5,6 +5,7 @@ import { useTrack } from '@/lib/track';
 import { MOODS } from '@/lib/moods';
 import { addDays, lastOfMonth, parseISO, todayISO } from '@/lib/dates';
 import { MoodPicker } from './MoodPicker';
+import { useExternal } from '@/lib/external';
 
 const KEY = 'bullet.daytracker.open';
 
@@ -110,6 +111,7 @@ export function DayTracker({ day }: { day: string }) {
 /** Vue semaine : les habitudes de la semaine d'un coup d'œil (cases cochables) */
 export function WeekHabits({ weekStart }: { weekStart: string }) {
   const t = useTrack();
+  const { learnDays } = useExternal();
   if (t.loading || t.habits.length === 0) return null;
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = todayISO();
@@ -143,6 +145,22 @@ export function WeekHabits({ weekStart }: { weekStart: string }) {
             })}
             <td />
           </tr>
+          {Object.keys(learnDays).length > 0 && (
+            <tr>
+              <th className="wh-name">📚 Apprendre</th>
+              {days.map((d) => {
+                const n = learnDays[d]?.n ?? 0;
+                return (
+                  <td key={d}>
+                    <span className="wh-val" style={n ? { background: '#e8a0b8' } : undefined}>
+                      {n || ''}
+                    </span>
+                  </td>
+                );
+              })}
+              <td className="wh-goal">{days.reduce((a, d) => a + (learnDays[d]?.n ?? 0), 0)}</td>
+            </tr>
+          )}
           {t.habits.map((h) => {
             const n = days.filter((d) => t.value(h.id, d) !== undefined).length;
             return (

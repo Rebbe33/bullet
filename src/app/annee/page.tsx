@@ -9,6 +9,7 @@ import { MoodPicker } from '@/components/MoodPicker';
 import { QuickAdd } from '@/components/QuickAdd';
 import { TaskRow } from '@/components/TaskRow';
 import { ReadingTracker } from '@/components/ReadingTracker';
+import { LearnTracker } from '@/components/LearnTracker';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const daysIn = (year: number, month: number) => new Date(year, month, 0).getDate();
@@ -138,7 +139,7 @@ function FutureLog({ year }: { year: number }) {
 
 export default function AnneePage() {
   const [year, setYear] = useState(() => new Date().getFullYear());
-  const [tab, setTab] = useState<'pixels' | 'future' | 'lecture'>('pixels');
+  const [tab, setTab] = useState<'pixels' | 'future' | 'lecture' | 'appris'>('pixels');
 
   return (
     <>
@@ -162,6 +163,9 @@ export default function AnneePage() {
         <button className={tab === 'lecture' ? 'primary' : ''} onClick={() => setTab('lecture')}>
           📖 Lecture
         </button>
+        <button className={tab === 'appris' ? 'primary' : ''} onClick={() => setTab('appris')}>
+          📚 Apprentissage
+        </button>
       </div>
       {tab === 'pixels' ? (
         <TrackProvider>
@@ -169,8 +173,10 @@ export default function AnneePage() {
         </TrackProvider>
       ) : tab === 'future' ? (
         <FutureLog year={year} />
-      ) : (
+      ) : tab === 'lecture' ? (
         <ReadingTracker year={year} />
+      ) : (
+        <LearnTracker year={year} />
       )}
     </>
   );

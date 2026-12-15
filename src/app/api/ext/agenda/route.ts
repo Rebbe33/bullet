@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { clientA, requireUser } from '@/lib/server-ext';
 import { loadGites } from '@/lib/gites-server';
-import { parisDate, plantsDue, type PlantTask } from '@/lib/ext-logic';
+import { addDaysISO } from '@/lib/ext-logic';
+import { learnActivity, learnPicks, learnStreak, parisDate, plantsDue, type LearnDomain, type PlantTask } from '@/lib/ext-logic';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,8 +19,16 @@ export async function GET(req: Request) {
     gites: unknown[];
     plantes: ReturnType<typeof plantsDue> | null;
     maison: { total: number; restantes: number } | null;
+    apprendre:
+      | (ReturnType<typeof learnPicks> & {
+          days: Record<string, { n: number; focus: number }>;
+          streak: number;
+          tracking: boolean;
+          revisions: { due: number; reviewedToday: number } | null;
+        })
+      | null;
     errors: string[];
-  } = { today, gites: [], plantes: null, maison: null, errors: [] };
+  } = { today, gites: [], plantes: null, maison: null, apprendre: null, errors: [] };
 
   // ----- Gîtes -----
   try {
@@ -50,6 +59,46 @@ export async function GET(req: Request) {
     out.maison = { total: rows.length, restantes: rows.filter((r) => !r.date_faite).length };
   } catch (e) {
     out.errors.push('ménage : ' + (e instanceof Error ? e.message : String(e)));
+  }
+
+  // ----- Apprentissage (SkillForge) : cours de fond + découverte du jour -----
+  try {
+    const uid = process.env.A_BIBLIO_USER_ID;
+    const cols = 'id,name,icon,tree,updated_at';
+    let q = uid ? await a.from('domains').select(cols).eq('user_id', uid) : await a.from('domains').select(cols);
+    if (!q.error && uid && (q.data ?? []).length === 0) q = await a.from('domains').select(cols);
+    if (q.error) throw q.error;
+    const domains = (q.data ?? []) as LearnDomain[];
+    const act = learnActivity(domains);
+    out.apprendre = {
+      ...learnPicks(domains, today),
+      days: act.days,
+      streak: learnStreak(act.days, today),
+      tracking: act.tracking,
+      revisions: null,
+    };
+    // révisions (cartes) : à faire aujourd'hui, et déjà faites aujourd'hui
+    try {
+      const [due, recent] = await Promise.all([
+        a.from('skill_reviews').select('id', { count: 'exact', head: true }).lte('due_date', today),
+        a
+          .from('skill_reviews')
+          .select('last_reviewed')
+          .gte('last_reviewed', `${addDaysISO(today, -1)}T00:00:00Z`)
+          .limit(2000),
+      ]);
+      if (due.error) throw due.error;
+      out.apprendre.revisions = {
+        due: due.count ?? 0,
+        reviewedToday: (recent.data ?? []).filter(
+          (r: { last_reviewed: string | null }) => r.last_reviewed && parisDate(r.last_reviewed) === today
+        ).length,
+      };
+    } catch (e) {
+      out.errors.push('révisions : ' + (e instanceof Error ? e.message : String(e)));
+    }
+  } catch (e) {
+    out.errors.push('apprentissage : ' + (e instanceof Error ? e.message : String(e)));
   }
 
   return NextResponse.json(out);

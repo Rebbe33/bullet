@@ -6,6 +6,7 @@ import { birthdaysOn } from '@/lib/birthdays';
 import { apptBody, buildDigest, dueApptReminders, parisNow, type Appt } from '@/lib/reminders';
 import { clientA } from '@/lib/server-ext';
 import { loadGites, type GiteEntry } from '@/lib/gites-server';
+import { learnActivity, learnPicks, learnStreak, type LearnDomain } from '@/lib/ext-logic';
 import type { Birthday } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -78,6 +79,23 @@ export async function GET(req: Request) {
     return tomorrowGites;
   };
 
+  // apprentissage (SkillForge, projet A) : chargé seulement quand il faut décider du rappel du soir
+  let learnData: (ReturnType<typeof learnPicks> & { streak: number }) | null | undefined;
+  const learnToday = async () => {
+    if (learnData !== undefined) return learnData;
+    try {
+      const a = clientA();
+      if (!a) return (learnData = null);
+      const q = await a.from('domains').select('id,name,icon,tree,updated_at');
+      if (q.error) return (learnData = null);
+      const domains = (q.data ?? []) as LearnDomain[];
+      learnData = { ...learnPicks(domains, now.date), streak: learnStreak(learnActivity(domains).days, now.date) };
+    } catch {
+      learnData = null;
+    }
+    return learnData;
+  };
+
   for (const [uid, userSubs] of byUser) {
     // 1) rendez-vous du jour avec une heure
     const { data: appData } = await sb
@@ -135,6 +153,25 @@ export async function GET(req: Request) {
         ].filter(Boolean);
         for (const s of userSubs)
           await push(s, { title: '🌸 Ton bullet du jour', body: parts.join(' · '), tag: 'evening', url: '/agenda' });
+      }
+    }
+
+    // 4b) le soir : rien appris aujourd'hui ? (vérifié toutes les 30 min seulement, pour ne pas relire les cours sans cesse)
+    if (now.minutes >= 20 * 60 + 30 && now.minutes < 22 * 60 + 35 && now.minutes % 30 < 5) {
+      const key = `learn-eve:${uid}:${now.date}`;
+      const { data: already } = await sb.from('bullet_reminders_sent').select('key').eq('key', key).maybeSingle();
+      if (!already) {
+        const l = await learnToday();
+        const nothingYet = l && (l.focus || l.decouverte) && !l.focus?.doneToday && !l.decouverte?.doneToday;
+        if (l && nothingYet && (await claim(key))) {
+          const lines = [
+            l.focus ? `${l.focus.domain} · ${l.focus.palier || 'prochain pas'}` : null,
+            l.decouverte ? `🎲 ${l.decouverte.domain}` : null,
+            l.streak > 0 ? `Garde ta série de ${l.streak} jour${l.streak > 1 ? 's' : ''} !` : null,
+          ].filter(Boolean);
+          for (const s of userSubs)
+            await push(s, { title: '📚 Un petit pas aujourd\'hui ?', body: lines.join('\n'), tag: 'learn-eve', url: '/agenda' });
+        }
       }
     }
 

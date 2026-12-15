@@ -2,12 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getSupabase } from './supabase';
-import { addDaysISO, daysBetween } from './ext-logic';
+import { addDaysISO, daysBetween, type LearnItem } from './ext-logic';
 import { todayISO } from './dates';
 
 export interface ExtEntry {
   key: string;
-  kind: 'gite' | 'menage' | 'plantes' | 'maison' | 'chien';
+  kind: 'gite' | 'menage' | 'plantes' | 'maison' | 'learn' | 'chien';
   icon: string;
   title: string;
   detail?: string[];
@@ -31,6 +31,14 @@ interface GiteRes {
   enCours?: boolean;
   suivante?: { arrivee: string; personnes: number | null; locataire: string } | null;
 }
+export interface LearnData {
+  focus: LearnItem | null;
+  decouverte: LearnItem | null;
+  days: Record<string, { n: number; focus: number }>;
+  streak: number;
+  tracking: boolean;
+  revisions: { due: number; reviewedToday: number } | null;
+}
 interface Plantes {
   count: number;
   groups: { code: string; label: string; emoji: string; plants: string[] }[];
@@ -44,15 +52,19 @@ interface DogReminder {
 interface Ext {
   loaded: boolean;
   errors: string[];
+  /** pas d'apprentissage cochés par jour (SkillForge) */
+  learnDays: Record<string, { n: number; focus: number }>;
+  learnStreak: number;
   entriesOn: (iso: string) => ExtEntry[];
 }
 
-const Ctx = createContext<Ext>({ loaded: false, errors: [], entriesOn: () => [] });
+const Ctx = createContext<Ext>({ loaded: false, errors: [], learnDays: {}, learnStreak: 0, entriesOn: () => [] });
 
 const URLS = {
   gite: process.env.NEXT_PUBLIC_URL_GITES,
   plantes: process.env.NEXT_PUBLIC_URL_PLANTES,
   maison: process.env.NEXT_PUBLIC_URL_MENAGE,
+  learn: process.env.NEXT_PUBLIC_URL_APPRENTISSAGE,
   chien: process.env.NEXT_PUBLIC_URL_VANYA,
 };
 
@@ -60,6 +72,7 @@ const URLS = {
 export function ExternalProvider({ children }: { children: ReactNode }) {
   const [gites, setGites] = useState<GiteRes[]>([]);
   const [plantes, setPlantes] = useState<Plantes | null>(null);
+  const [learn, setLearn] = useState<LearnData | null>(null);
   const [maison, setMaison] = useState<{ total: number; restantes: number } | null>(null);
   const [dogs, setDogs] = useState<DogReminder[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -73,7 +86,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       const res = await fetch('/api/ext/agenda', {
         headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
       });
-      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; maison?: { total: number; restantes: number } | null; errors?: string[]; error?: string };
+      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; maison?: { total: number; restantes: number } | null; apprendre?: LearnData | null; errors?: string[]; error?: string };
       if (!res.ok) {
         // 503 = pas encore configuré : on reste discret
         if (res.status !== 503) errs.push(j.error ?? 'liaison projet A');
@@ -81,6 +94,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
         setGites(j.gites ?? []);
         setPlantes(j.plantes ?? null);
         setMaison(j.maison ?? null);
+        setLearn(j.apprendre ?? null);
         errs.push(...(j.errors ?? []));
       }
     } catch {
@@ -189,6 +203,32 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      if (iso === today && learn) {
+        const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
+        const line = (it: LearnItem, key: string, icon: string, label: string) =>
+          out.push({
+            key,
+            kind: 'learn',
+            icon,
+            title: it.doneToday ? `${label} · ${it.domain}` : `${label} · ${it.domain} · ${cut(it.palier || 'prochain pas', 60)}`,
+            detail: it.doneToday ? undefined : [`${it.groupDone}/${it.groupTotal} dans ce palier · ${cut(it.step, 110)}`],
+            done: it.doneToday,
+            url: URLS.learn,
+          });
+        if (learn.focus) line(learn.focus, 'learn-focus', learn.focus.icon || '📚', 'Apprendre');
+        if (learn.decouverte) line(learn.decouverte, 'learn-disc', '🎲', 'Découverte');
+        const rv = learn.revisions;
+        if (rv && (rv.due > 0 || rv.reviewedToday > 0))
+          out.push({
+            key: 'learn-rev',
+            kind: 'learn',
+            icon: '🔁',
+            title: rv.due > 0 ? `Révision du jour · ${rv.due} carte${rv.due > 1 ? 's' : ''}` : 'Révision du jour',
+            done: rv.due === 0,
+            url: URLS.learn,
+          });
+      }
+
       for (const d of dogs) {
         const overdue = d.date_prochain_rappel < today;
         if (d.date_prochain_rappel === iso || (iso === today && overdue)) {
@@ -204,10 +244,13 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       }
       return out;
     },
-    [gites, plantes, maison, dogs]
+    [gites, plantes, maison, learn, dogs]
   );
 
-  const value = useMemo(() => ({ loaded, errors, entriesOn }), [loaded, errors, entriesOn]);
+  const value = useMemo(
+    () => ({ loaded, errors, learnDays: learn?.days ?? {}, learnStreak: learn?.streak ?? 0, entriesOn }),
+    [loaded, errors, learn, entriesOn]
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
