@@ -306,10 +306,12 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
               title: `Rattrapage des cartes · ${Math.min(rt.doneToday, goal)}/${goal}`,
               detail: showDetail ? (rt.remaining > 0 ? [`Encore ${rt.remaining} pas faits sans carte`] : ['Tous tes pas faits ont leurs cartes 🎉']) : undefined,
               done: true,
-              url: withParams(URLS.learn, { view: 'reviews' }),
+              url: rt.next[0]
+                ? withParams(URLS.learn, { domain: rt.next[0].domainId, group: rt.next[0].groupId, step: rt.next[0].stepId })
+                : withParams(URLS.learn, { view: 'reviews' }),
             });
           } else {
-            rt.next.slice(0, goal - rt.doneToday).forEach((c, i) =>
+            rt.next.slice(0, Math.max(0, goal - rt.doneToday)).forEach((c, i) =>
               out.push({
                 key: `learn-catchup-${c.stepId}`,
                 kind: 'learn',

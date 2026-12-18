@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { allStepIds, parisDate, stepsWithoutCards, type CatchupItem, type LearnDomain, type PlanEntry } from './ext-logic';
+import { parisDate, stepsWithoutCards, type CatchupItem, type LearnDomain, type LearnNode, type PlanEntry } from './ext-logic';
 
 /** Cours de SkillForge (filtrés sur ton compte si A_BIBLIO_USER_ID est renseigné) */
 export async function loadDomains(a: SupabaseClient): Promise<LearnDomain[]> {
@@ -55,10 +55,17 @@ export async function loadCatchup(
     }
     if (!data || data.length < 1000) break;
   }
+  // pas connus : clé -> date où SkillForge l'a vu coché (les pas cochés AUJOURD'HUI sont des cours normaux, pas du rattrapage)
+  const known = new Map<string, string | undefined>();
+  const walk = (domainId: string, nodes: LearnNode[]) => {
+    for (const x of nodes) {
+      if (x.type === 'step') known.set(`${domainId}|${x.id}`, x.doneAt);
+      else walk(domainId, x.children ?? []);
+    }
+  };
+  for (const d of domains) walk(d.id, d.tree ?? []);
   // garde-fou : si aucune carte ne correspond à un pas, les identifiants ne sont pas les mêmes → on s'abstient
   if (keys.size > 0) {
-    const known = new Set<string>();
-    for (const d of domains) for (const id of allStepIds(d.tree)) known.add(`${d.id}|${id}`);
     let match = false;
     for (const k of keys) if (known.has(k)) { match = true; break; }
     if (!match) return null;
@@ -67,13 +74,18 @@ export async function loadCatchup(
   const queue: CatchupItem[] = [];
   for (const id of ordered) {
     const d = byId.get(id);
-    if (d) queue.push(...stepsWithoutCards(d, (stepId) => keys.has(`${d.id}|${stepId}`)));
+    if (d)
+      queue.push(
+        ...stepsWithoutCards(d, (stepId) => keys.has(`${d.id}|${stepId}`) || known.get(`${d.id}|${stepId}`) === today)
+      );
   }
-  const doneToday = todayKeys.size;
+  // rattrapage fait aujourd'hui = cartes créées aujourd'hui pour un pas coché AVANT aujourd'hui
+  let doneToday = 0;
+  for (const k of todayKeys) if (known.has(k) && known.get(k) !== today) doneToday++;
   return {
     goal: CATCHUP_PER_DAY,
     doneToday,
     remaining: queue.length,
-    next: queue.slice(0, Math.max(0, CATCHUP_PER_DAY - doneToday)),
+    next: queue.slice(0, CATCHUP_PER_DAY),
   };
 }
