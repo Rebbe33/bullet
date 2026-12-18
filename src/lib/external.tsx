@@ -103,6 +103,20 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       /* stockage indisponible */
     }
   }, []);
+  // détails sous chaque ligne d'apprentissage (palier, pas suivant, rythme) : masqués par défaut pour garder l'agenda compact
+  const [showDetail, setShowDetail] = useState(false);
+  useEffect(() => {
+    const read = () => {
+      try {
+        setShowDetail(localStorage.getItem('bullet_learn_detail') === '1');
+      } catch {
+        /* idem */
+      }
+    };
+    read();
+    window.addEventListener('bullet-learn-detail', read);
+    return () => window.removeEventListener('bullet-learn-detail', read);
+  }, []);
   const toggleLight = useCallback(() => {
     const t = todayISO();
     setLightDay((cur) => {
@@ -256,14 +270,16 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             key: `learn-${it.domainId}`,
             kind: 'learn',
             icon: disc ? '🎲' : it.icon || '📚',
-            title: complete
-              ? `${label} · ${it.domain}${counter}`
-              : `${label} · ${it.domain}${counter} · ${cut(it.palier || 'prochain pas', 50)}`,
-            detail: complete
-              ? pace
-                ? [pace]
-                : undefined
-              : [`${it.groupDone}/${it.groupTotal} dans ce palier · ${cut(it.step, 110)}`, ...(pace ? [pace] : [])],
+            title:
+              `${label} · ${it.domain}${counter}` +
+              (!showDetail && !disc && it.weeksLeft ? ` · ~${it.weeksLeft} sem.` : ''),
+            detail: showDetail
+              ? complete
+                ? pace
+                  ? [pace]
+                  : undefined
+                : [`${cut(it.palier || 'prochain pas', 60)} · ${it.groupDone}/${it.groupTotal} · ${cut(it.step, 110)}`, ...(pace ? [pace] : [])]
+              : undefined,
             done: complete,
             url: withParams(URLS.learn, { domain: it.domainId, group: it.groupId, step: it.stepId }),
           });
@@ -288,7 +304,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
               kind: 'learn',
               icon: '📝',
               title: `Rattrapage des cartes · ${Math.min(rt.doneToday, goal)}/${goal}`,
-              detail: rt.remaining > 0 ? [`Encore ${rt.remaining} pas faits sans carte`] : ['Tous tes pas faits ont leurs cartes 🎉'],
+              detail: showDetail ? (rt.remaining > 0 ? [`Encore ${rt.remaining} pas faits sans carte`] : ['Tous tes pas faits ont leurs cartes 🎉']) : undefined,
               done: true,
               url: withParams(URLS.learn, { view: 'reviews' }),
             });
@@ -298,11 +314,10 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
                 key: `learn-catchup-${c.stepId}`,
                 kind: 'learn',
                 icon: '📝',
-                title: `Rattrapage cartes · ${c.domain}${goal > 1 ? ` · ${rt.doneToday + i + 1}/${goal}` : ''}`,
-                detail: [
-                  cut(c.step, 110),
-                  `Révision rapide puis cartes à enregistrer dans SkillForge · ${rt.remaining} pas faits sans carte`,
-                ],
+                title: `Rattrapage cartes · ${c.domain} · ${cut(c.step, 45)}`,
+                detail: showDetail
+                  ? [`Révision rapide puis cartes à enregistrer dans SkillForge · ${rt.remaining} pas faits sans carte`]
+                  : undefined,
                 url: withParams(URLS.learn, { domain: c.domainId, group: c.groupId, step: c.stepId }),
               })
             );
@@ -313,7 +328,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             key: 'learn-light',
             kind: 'learn',
             icon: '🌙',
-            title: light ? 'Jour léger activé · 1 pas par cours (toucher pour annuler)' : 'Journée chargée ? Passer en jour léger',
+            title: light ? 'Jour léger activé (annuler)' : 'Passer en jour léger',
             done: false,
             onClick: toggleLight,
           });
@@ -334,7 +349,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       }
       return out;
     },
-    [gites, plantes, maison, learn, dogs, lightDay, toggleLight]
+    [gites, plantes, maison, learn, dogs, lightDay, toggleLight, showDetail]
   );
 
   const value = useMemo(

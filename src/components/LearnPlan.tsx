@@ -27,6 +27,14 @@ export function LearnPlan() {
   const [busy, setBusy] = useState(false);
   const [addId, setAddId] = useState('');
   const [addRole, setAddRole] = useState<Row['role']>('fond');
+  const [detail, setDetail] = useState(false);
+  useEffect(() => {
+    try {
+      setDetail(localStorage.getItem('bullet_learn_detail') === '1');
+    } catch {
+      /* stockage indisponible */
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const sb = getSupabase();
@@ -193,6 +201,23 @@ export function LearnPlan() {
           Ajouter
         </button>
       </div>
+
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={detail}
+          onChange={(e) => {
+            setDetail(e.target.checked);
+            try {
+              localStorage.setItem('bullet_learn_detail', e.target.checked ? '1' : '0');
+            } catch {
+              /* idem */
+            }
+            window.dispatchEvent(new Event('bullet-learn-detail'));
+          }}
+        />{' '}
+        Afficher les détails sous chaque cours dans l’agenda (palier, pas suivant, rythme)
+      </label>
 
       <div className="row-actions">
         <button className="primary" onClick={() => void save()} disabled={busy || saved}>
