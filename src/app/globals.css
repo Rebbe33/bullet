@@ -2032,6 +2032,7 @@ mark {
 }
 
 .ext a,
+.ext .ext-btn,
 .ext > .ext-main {
   display: flex;
   flex-direction: column;
@@ -2319,3 +2320,29 @@ mark {
   border-color: var(--ink);
   font-weight: 600;
 }
+
+/* ----- Plan d'apprentissage (Réglages) ----- */
+.ext .ext-btn {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.plan-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border, #e6e0e8);
+  border-radius: 12px;
+  background: var(--card);
+}
+.plan-row .plan-name { flex: 1; min-width: 0; font-weight: 600; }
+.plan-row .plan-name small { display: block; font-weight: 400; opacity: 0.7; }
+.plan-row select { width: auto; flex: none; }
+.plan-row button { flex: none; padding: 4px 8px; }
+.plan-add { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.plan-add select { flex: 1; min-width: 160px; width: auto; }

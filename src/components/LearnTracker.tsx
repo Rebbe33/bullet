@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useExternal } from '@/lib/external';
+import { paceLabel } from '@/lib/ext-logic';
 import { learnLevel } from '@/lib/ext-logic';
 import { dayLong, todayISO } from '@/lib/dates';
 
@@ -11,7 +12,7 @@ const SHADE = [0, 30, 50, 75, 100];
 
 /** Année : un carré par jour, de plus en plus foncé selon le nombre de pas d'apprentissage cochés */
 export function LearnTracker({ year }: { year: number }) {
-  const { learnDays, learnStreak, loaded } = useExternal();
+  const { learnDays, learnStreak, learnFocus, loaded } = useExternal();
   const today = todayISO();
   const [sel, setSel] = useState<string | null>(null);
 
@@ -58,6 +59,13 @@ export function LearnTracker({ year }: { year: number }) {
           <span>meilleure série</span>
         </div>
       </section>
+
+      {learnFocus && (
+        <p className="muted">
+          {learnFocus.icon || '📚'} {learnFocus.domain} : {learnFocus.done}/{learnFocus.total} pas
+          {paceLabel(learnFocus) ? ` · ${paceLabel(learnFocus)}` : ''}
+        </p>
+      )}
 
       <div className="pixels" role="grid" aria-label={`Apprentissage ${year}`}>
         <div className="pixel-col pixel-days">

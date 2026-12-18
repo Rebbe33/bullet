@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
-import { clientA, requireUser } from '@/lib/server-ext';
+import { clientA, userContext } from '@/lib/server-ext';
+import { loadCatchup, loadDomains, loadPlan, type Catchup } from '@/lib/learn-server';
 import { loadGites } from '@/lib/gites-server';
 import { addDaysISO } from '@/lib/ext-logic';
-import { learnActivity, learnPicks, learnStreak, parisDate, plantsDue, type LearnDomain, type PlantTask } from '@/lib/ext-logic';
+import { learnActivity, learnLines, learnStreak, parisDate, plantsDue, type LearnLine, type PlantTask } from '@/lib/ext-logic';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Lecture seule du projet A : réservations + ménages (gîtes) et soins du jour (plantes)
 export async function GET(req: Request) {
-  if (!(await requireUser(req))) return NextResponse.json({ error: 'Non connectée' }, { status: 401 });
+  const user = await userContext(req);
+  if (!user) return NextResponse.json({ error: 'Non connectée' }, { status: 401 });
   const a = clientA();
   if (!a) return NextResponse.json({ error: 'Projet A non configuré (variables A_SUPABASE_…)' }, { status: 503 });
 
@@ -20,7 +22,10 @@ export async function GET(req: Request) {
     plantes: ReturnType<typeof plantsDue> | null;
     maison: { total: number; restantes: number } | null;
     apprendre:
-      | (ReturnType<typeof learnPicks> & {
+      | ({
+          lines: LearnLine[];
+          focus: LearnLine | null;
+          rattrapage: Catchup | null;
           days: Record<string, { n: number; focus: number }>;
           streak: number;
           tracking: boolean;
@@ -63,20 +68,25 @@ export async function GET(req: Request) {
 
   // ----- Apprentissage (SkillForge) : cours de fond + découverte du jour -----
   try {
-    const uid = process.env.A_BIBLIO_USER_ID;
-    const cols = 'id,name,icon,tree,updated_at';
-    let q = uid ? await a.from('domains').select(cols).eq('user_id', uid) : await a.from('domains').select(cols);
-    if (!q.error && uid && (q.data ?? []).length === 0) q = await a.from('domains').select(cols);
-    if (q.error) throw q.error;
-    const domains = (q.data ?? []) as LearnDomain[];
+    const domains = await loadDomains(a);
+    const plan = await loadPlan(user.sb, user.id);
     const act = learnActivity(domains);
+    const built = learnLines(domains, plan, today);
     out.apprendre = {
-      ...learnPicks(domains, today),
+      lines: built.lines,
+      focus: built.lines.find((l) => l.role === 'fond') ?? null,
+      rattrapage: null,
       days: act.days,
       streak: learnStreak(act.days, today),
       tracking: act.tracking,
       revisions: null,
     };
+    // rattrapage : pas déjà faits sans carte de révision
+    try {
+      out.apprendre.rattrapage = await loadCatchup(a, domains, built.ordered, today);
+    } catch (e) {
+      out.errors.push('rattrapage : ' + (e instanceof Error ? e.message : String(e)));
+    }
     // révisions (cartes) : à faire aujourd'hui, et déjà faites aujourd'hui
     try {
       const [due, recent] = await Promise.all([

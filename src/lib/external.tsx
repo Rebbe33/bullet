@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getSupabase } from './supabase';
-import { addDaysISO, daysBetween, type LearnItem } from './ext-logic';
+import { addDaysISO, daysBetween, paceLabel, type CatchupItem, type LearnLine } from './ext-logic';
 import { todayISO } from './dates';
 
 export interface ExtEntry {
@@ -16,6 +16,8 @@ export interface ExtEntry {
   /** libellé de retard, ex. « en retard de 2 j » */
   late?: string;
   url?: string;
+  /** petit bouton d'action (ex. jour léger) au lieu d'un lien */
+  onClick?: () => void;
 }
 
 interface GiteRes {
@@ -32,8 +34,9 @@ interface GiteRes {
   suivante?: { arrivee: string; personnes: number | null; locataire: string } | null;
 }
 export interface LearnData {
-  focus: LearnItem | null;
-  decouverte: LearnItem | null;
+  lines: LearnLine[];
+  focus: LearnLine | null;
+  rattrapage: { goal: number; doneToday: number; remaining: number; next: CatchupItem[] } | null;
   days: Record<string, { n: number; focus: number }>;
   streak: number;
   tracking: boolean;
@@ -55,6 +58,8 @@ interface Ext {
   /** pas d'apprentissage cochés par jour (SkillForge) */
   learnDays: Record<string, { n: number; focus: number }>;
   learnStreak: number;
+  /** cours de fond (rythme, avancement) */
+  learnFocus?: LearnLine | null;
   entriesOn: (iso: string) => ExtEntry[];
 }
 
@@ -89,6 +94,28 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
   const [dogs, setDogs] = useState<DogReminder[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // « jour léger » : 1 pas par cours au lieu de l'objectif complet, mémorisé pour la journée sur cet appareil
+  const [lightDay, setLightDay] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setLightDay(localStorage.getItem('bullet_learn_light'));
+    } catch {
+      /* stockage indisponible */
+    }
+  }, []);
+  const toggleLight = useCallback(() => {
+    const t = todayISO();
+    setLightDay((cur) => {
+      const next = cur === t ? null : t;
+      try {
+        if (next) localStorage.setItem('bullet_learn_light', next);
+        else localStorage.removeItem('bullet_learn_light');
+      } catch {
+        /* idem */
+      }
+      return next;
+    });
+  }, []);
 
   const reload = useCallback(async () => {
     const errs: string[] = [];
@@ -217,18 +244,30 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
 
       if (iso === today && learn) {
         const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
-        const line = (it: LearnItem, key: string, icon: string, label: string) =>
+        const light = lightDay === today;
+        for (const it of learn.lines) {
+          const goal = light ? 1 : it.goal;
+          const complete = it.doneCount >= goal;
+          const disc = it.role === 'decouverte';
+          const label = disc ? 'Découverte' : 'Apprendre';
+          const counter = goal > 1 ? ` · ${Math.min(it.doneCount, goal)}/${goal}` : '';
+          const pace = paceLabel(it);
           out.push({
-            key,
+            key: `learn-${it.domainId}`,
             kind: 'learn',
-            icon,
-            title: it.doneToday ? `${label} · ${it.domain}` : `${label} · ${it.domain} · ${cut(it.palier || 'prochain pas', 60)}`,
-            detail: it.doneToday ? undefined : [`${it.groupDone}/${it.groupTotal} dans ce palier · ${cut(it.step, 110)}`],
-            done: it.doneToday,
+            icon: disc ? '🎲' : it.icon || '📚',
+            title: complete
+              ? `${label} · ${it.domain}${counter}`
+              : `${label} · ${it.domain}${counter} · ${cut(it.palier || 'prochain pas', 50)}`,
+            detail: complete
+              ? pace
+                ? [pace]
+                : undefined
+              : [`${it.groupDone}/${it.groupTotal} dans ce palier · ${cut(it.step, 110)}`, ...(pace ? [pace] : [])],
+            done: complete,
             url: withParams(URLS.learn, { domain: it.domainId, group: it.groupId, step: it.stepId }),
           });
-        if (learn.focus) line(learn.focus, 'learn-focus', learn.focus.icon || '📚', 'Apprendre');
-        if (learn.decouverte) line(learn.decouverte, 'learn-disc', '🎲', 'Découverte');
+        }
         const rv = learn.revisions;
         if (rv && (rv.due > 0 || rv.reviewedToday > 0))
           out.push({
@@ -238,6 +277,45 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
             title: rv.due > 0 ? `Révision du jour · ${rv.due} carte${rv.due > 1 ? 's' : ''}` : 'Révision du jour',
             done: rv.due === 0,
             url: withParams(URLS.learn, { view: 'reviews' }),
+          });
+        // rattrapage : pas déjà faits qui n'ont pas encore de cartes dans SkillForge
+        const rt = learn.rattrapage;
+        if (rt && (rt.remaining > 0 || rt.doneToday > 0)) {
+          const goal = light ? 1 : rt.goal;
+          if (rt.doneToday >= goal || rt.next.length === 0) {
+            out.push({
+              key: 'learn-catchup-done',
+              kind: 'learn',
+              icon: '📝',
+              title: `Rattrapage des cartes · ${Math.min(rt.doneToday, goal)}/${goal}`,
+              detail: rt.remaining > 0 ? [`Encore ${rt.remaining} pas faits sans carte`] : ['Tous tes pas faits ont leurs cartes 🎉'],
+              done: true,
+              url: withParams(URLS.learn, { view: 'reviews' }),
+            });
+          } else {
+            rt.next.slice(0, goal - rt.doneToday).forEach((c, i) =>
+              out.push({
+                key: `learn-catchup-${c.stepId}`,
+                kind: 'learn',
+                icon: '📝',
+                title: `Rattrapage cartes · ${c.domain}${goal > 1 ? ` · ${rt.doneToday + i + 1}/${goal}` : ''}`,
+                detail: [
+                  cut(c.step, 110),
+                  `Révision rapide puis cartes à enregistrer dans SkillForge · ${rt.remaining} pas faits sans carte`,
+                ],
+                url: withParams(URLS.learn, { domain: c.domainId, group: c.groupId, step: c.stepId }),
+              })
+            );
+          }
+        }
+        if (learn.lines.length > 0)
+          out.push({
+            key: 'learn-light',
+            kind: 'learn',
+            icon: '🌙',
+            title: light ? 'Jour léger activé · 1 pas par cours (toucher pour annuler)' : 'Journée chargée ? Passer en jour léger',
+            done: false,
+            onClick: toggleLight,
           });
       }
 
@@ -256,11 +334,11 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       }
       return out;
     },
-    [gites, plantes, maison, learn, dogs]
+    [gites, plantes, maison, learn, dogs, lightDay, toggleLight]
   );
 
   const value = useMemo(
-    () => ({ loaded, errors, learnDays: learn?.days ?? {}, learnStreak: learn?.streak ?? 0, entriesOn }),
+    () => ({ loaded, errors, learnDays: learn?.days ?? {}, learnStreak: learn?.streak ?? 0, learnFocus: learn?.focus ?? null, entriesOn }),
     [loaded, errors, learn, entriesOn]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

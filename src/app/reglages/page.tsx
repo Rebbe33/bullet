@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { applyTheme, getTheme, type ThemeName } from '@/components/ThemeApplier';
 import { useAuth } from '@/components/AuthGate';
 import { getSupabase } from '@/lib/supabase';
+import { LearnPlan } from '@/components/LearnPlan';
 import { getSubscription, pushSupported, subscribePush, unsubscribePush } from '@/lib/push';
 
 export default function ReglagesPage() {
@@ -85,6 +86,8 @@ export default function ReglagesPage() {
           Le thème pastel change de couleur chaque mois. Ce réglage est mémorisé sur cet appareil.
         </p>
       </section>
+
+      <LearnPlan />
 
       <section className="card-block">
         <h2>Compte</h2>

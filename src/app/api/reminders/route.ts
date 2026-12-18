@@ -6,7 +6,8 @@ import { birthdaysOn } from '@/lib/birthdays';
 import { apptBody, buildDigest, dueApptReminders, parisNow, type Appt } from '@/lib/reminders';
 import { clientA } from '@/lib/server-ext';
 import { loadGites, type GiteEntry } from '@/lib/gites-server';
-import { learnActivity, learnPicks, learnStreak, type LearnDomain } from '@/lib/ext-logic';
+import { learnActivity, learnLines, learnStreak, type LearnLine } from '@/lib/ext-logic';
+import { loadDomains, loadPlan } from '@/lib/learn-server';
 import type { Birthday } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -80,20 +81,22 @@ export async function GET(req: Request) {
   };
 
   // apprentissage (SkillForge, projet A) : chargé seulement quand il faut décider du rappel du soir
-  let learnData: (ReturnType<typeof learnPicks> & { streak: number }) | null | undefined;
-  const learnToday = async () => {
-    if (learnData !== undefined) return learnData;
+  const learnCache = new Map<string, { lines: LearnLine[]; streak: number } | null>();
+  const learnToday = async (uid: string) => {
+    if (learnCache.has(uid)) return learnCache.get(uid) ?? null;
+    let res: { lines: LearnLine[]; streak: number } | null = null;
     try {
       const a = clientA();
-      if (!a) return (learnData = null);
-      const q = await a.from('domains').select('id,name,icon,tree,updated_at');
-      if (q.error) return (learnData = null);
-      const domains = (q.data ?? []) as LearnDomain[];
-      learnData = { ...learnPicks(domains, now.date), streak: learnStreak(learnActivity(domains).days, now.date) };
+      if (a) {
+        const domains = await loadDomains(a);
+        const plan = await loadPlan(sb, uid);
+        res = { lines: learnLines(domains, plan, now.date).lines, streak: learnStreak(learnActivity(domains).days, now.date) };
+      }
     } catch {
-      learnData = null;
+      res = null;
     }
-    return learnData;
+    learnCache.set(uid, res);
+    return res;
   };
 
   for (const [uid, userSubs] of byUser) {
@@ -161,12 +164,16 @@ export async function GET(req: Request) {
       const key = `learn-eve:${uid}:${now.date}`;
       const { data: already } = await sb.from('bullet_reminders_sent').select('key').eq('key', key).maybeSingle();
       if (!already) {
-        const l = await learnToday();
-        const nothingYet = l && (l.focus || l.decouverte) && !l.focus?.doneToday && !l.decouverte?.doneToday;
+        const l = await learnToday(uid);
+        const left = (l?.lines ?? []).filter((x) => x.doneCount < x.goal);
+        const nothingYet = !!l && left.length > 0 && !(l.lines ?? []).some((x) => x.doneCount > 0);
         if (l && nothingYet && (await claim(key))) {
           const lines = [
-            l.focus ? `${l.focus.domain} · ${l.focus.palier || 'prochain pas'}` : null,
-            l.decouverte ? `🎲 ${l.decouverte.domain}` : null,
+            ...left.map((x) =>
+              x.role === 'decouverte'
+                ? `🎲 ${x.domain}`
+                : `${x.domain} · ${x.goal > 1 ? `${x.goal} pas` : x.palier || 'prochain pas'}`
+            ),
             l.streak > 0 ? `Garde ta série de ${l.streak} jour${l.streak > 1 ? 's' : ''} !` : null,
           ].filter(Boolean);
           for (const s of userSubs)

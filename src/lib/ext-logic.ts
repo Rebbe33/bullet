@@ -194,6 +194,9 @@ export interface LearnItem {
   total: number;
   /** le cours a été travaillé aujourd'hui (dernière modification) */
   doneToday: boolean;
+  /** rythme récent (pas par semaine) et semaines restantes à ce rythme ; null si pas assez de données */
+  pacePerWeek: number | null;
+  weeksLeft: number | null;
 }
 
 /** Premier pas non coché (dans l'ordre de l'arbre), avec son palier ; null si tout est fait */
@@ -300,10 +303,52 @@ export function learnStreak(days: Record<string, { n: number }>, today: string):
 /** Niveau d'intensité (0 = rien) selon le nombre de pas dans la journée */
 export const learnLevel = (n: number) => (n <= 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4);
 
+/**
+ * Rythme des 4 dernières semaines (pas cochés / semaine) et durée restante à ce rythme.
+ * Demande au moins 3 pas datés ; la fenêtre ne descend pas sous 7 jours pour ne pas
+ * extrapoler un début en trombe.
+ */
+export function learnPace(
+  tree: LearnNode[] | null | undefined,
+  today: string
+): { pacePerWeek: number; weeksLeft: number } | null {
+  const { done, total } = countSteps(tree);
+  const left = total - done;
+  if (left <= 0) return null;
+  const start = addDaysISO(today, -27);
+  const dates: string[] = [];
+  const walk = (nodes: LearnNode[]) => {
+    for (const x of nodes) {
+      if (x.type === 'step') {
+        if (x.done && x.doneAt && x.doneAt >= start && x.doneAt <= today) dates.push(x.doneAt);
+      } else walk(x.children ?? []);
+    }
+  };
+  walk(tree ?? []);
+  if (dates.length < 3) return null;
+  dates.sort();
+  const first = dates[0];
+  let span = 1;
+  for (let d = first; d < today; d = addDaysISO(d, 1)) span++;
+  const days = Math.max(7, span);
+  const pacePerWeek = (dates.length / days) * 7;
+  return { pacePerWeek, weeksLeft: Math.max(1, Math.ceil(left / pacePerWeek)) };
+}
+
+/** « à ce rythme, tu finis dans ~6 semaines » */
+export function paceLabel(it: { pacePerWeek: number | null; weeksLeft: number | null }): string | null {
+  if (it.pacePerWeek == null || it.weeksLeft == null) return null;
+  const w = it.weeksLeft;
+  const rythme = it.pacePerWeek >= 10 ? Math.round(it.pacePerWeek) : Math.round(it.pacePerWeek * 10) / 10;
+  const dans = w <= 1 ? 'moins d’une semaine' : w <= 16 ? `${w} semaines` : `~${Math.round(w / 4.345)} mois`;
+  return `À ce rythme (${String(rythme).replace('.', ',')} pas/sem.), tu finis dans ${dans}`;
+}
+
 export function learnItem(d: LearnDomain, today: string, tracking = false): LearnItem | null {
   const n = nextStep(d.tree);
   if (!n) return null;
   const { done, total } = countSteps(d.tree);
+  const pace = tracking ? learnPace(d.tree, today) : null;
   return {
     domain: d.name,
     domainId: d.id,
@@ -312,26 +357,133 @@ export function learnItem(d: LearnDomain, today: string, tracking = false): Lear
     done,
     total,
     doneToday: tracking ? stepsDoneOn(d.tree, today) > 0 : !!d.updated_at && parisDate(d.updated_at) === today,
+    pacePerWeek: pace ? pace.pacePerWeek : null,
+    weeksLeft: pace ? pace.weeksLeft : null,
   };
 }
 
-/** Le cours de fond (par défaut « Tatouage ») + un autre cours tiré au hasard pour la journée */
-export function learnPicks(
+// ---------- Plan d'apprentissage (priorités + objectifs par jour) ----------
+
+/** Un cours choisi dans Réglages : « fond » = tous les jours (objectif de pas), « decouverte » = un cours tiré par jour parmi la liste */
+export interface PlanEntry {
+  domain_id: string;
+  role: 'fond' | 'decouverte';
+  daily_goal: number;
+  position: number;
+}
+
+export interface LearnLine extends LearnItem {
+  role: 'fond' | 'decouverte';
+  /** objectif de pas par jour */
+  goal: number;
+  /** pas faits aujourd'hui dans ce cours */
+  doneCount: number;
+}
+
+export const normName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Sans plan enregistré : tatouage (3 pas/jour), dessin néo traditionnel (1), dessin (1) + une découverte au hasard */
+const DEFAULT_FOND: { name: string; goal: number }[] = [
+  { name: 'tatouage', goal: 3 },
+  { name: 'dessin neo traditionnel', goal: 1 },
+  { name: 'dessin', goal: 1 },
+];
+
+/** Lignes d'apprentissage du jour : cours de fond (ordre de priorité) + une découverte tirée selon les priorités */
+export function learnLines(
   domains: LearnDomain[],
-  today: string,
-  focusName = 'tatouage'
-): { focus: LearnItem | null; decouverte: LearnItem | null } {
-  const isFocus = (d: LearnDomain) => d.name.trim().toLowerCase() === focusName;
-  const focus = domains.find(isFocus);
+  plan: PlanEntry[] | null | undefined,
+  today: string
+): { lines: LearnLine[]; tracking: boolean; ordered: string[] } {
   const tracking = domains.some((d) => hasDoneAt(d.tree));
-  const others = domains
-    .filter((d) => !isFocus(d) && nextStep(d.tree))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const pick = others.length ? others[hashStr(today) % others.length] : null;
-  return {
-    focus: focus ? learnItem(focus, today, tracking) : null,
-    decouverte: pick ? learnItem(pick, today, tracking) : null,
+  const byId = new Map(domains.map((d) => [d.id, d]));
+  let fond: PlanEntry[] = [];
+  let disc: PlanEntry[] = [];
+  if (plan && plan.length) {
+    const sorted = [...plan].sort((x, y) => x.position - y.position);
+    fond = sorted.filter((e) => e.role === 'fond');
+    disc = sorted.filter((e) => e.role === 'decouverte');
+  } else {
+    DEFAULT_FOND.forEach((f, i) => {
+      const d = domains.find((x) => normName(x.name) === f.name);
+      if (d) fond.push({ domain_id: d.id, role: 'fond', daily_goal: f.goal, position: i });
+    });
+    const used = new Set(fond.map((e) => e.domain_id));
+    const others = domains
+      .filter((d) => !used.has(d.id) && nextStep(d.tree))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const pick = others.length ? others[hashStr(today) % others.length] : null;
+    if (pick) disc = [{ domain_id: pick.id, role: 'decouverte', daily_goal: 1, position: 99 }];
+  }
+  const mk = (e: PlanEntry): LearnLine | null => {
+    const d = byId.get(e.domain_id);
+    const it = d ? learnItem(d, today, tracking) : null;
+    if (!d || !it) return null;
+    const doneCount = tracking ? stepsDoneOn(d.tree, today) : it.doneToday ? 1 : 0;
+    return { ...it, role: e.role, goal: Math.max(1, e.daily_goal || 1), doneCount };
   };
+  const lines: LearnLine[] = [];
+  for (const e of fond) {
+    const l = mk(e);
+    if (l) lines.push(l);
+  }
+  // découverte : tirage stable pour la journée, pondéré (le 1er de la liste a le plus de chances)
+  const avail = disc.filter((e) => byId.get(e.domain_id) && nextStep(byId.get(e.domain_id)!.tree));
+  if (avail.length) {
+    const weights = avail.map((_, i) => avail.length - i);
+    let r = hashStr(today) % weights.reduce((a, b) => a + b, 0);
+    let idx = 0;
+    while (r >= weights[idx]) {
+      r -= weights[idx];
+      idx++;
+    }
+    const l = mk(avail[idx]);
+    if (l) lines.push(l);
+  }
+  return { lines, tracking, ordered: [...fond, ...disc].map((e) => e.domain_id) };
+}
+
+export interface CatchupItem {
+  domain: string;
+  domainId: string;
+  icon: string | null;
+  palier: string;
+  groupId: string;
+  step: string;
+  stepId: string;
+}
+
+/** Pas déjà cochés (dans l'ordre du cours) pour lesquels aucune carte de révision n'existe encore */
+export function stepsWithoutCards(d: LearnDomain, hasCards: (stepId: string) => boolean): CatchupItem[] {
+  const out: CatchupItem[] = [];
+  const walk = (nodes: LearnNode[], palier: string, groupId: string) => {
+    for (const x of nodes) {
+      if (x.type === 'step') {
+        if (x.done && !hasCards(x.id))
+          out.push({ domain: d.name, domainId: d.id, icon: d.icon, palier, groupId, step: x.name, stepId: x.id });
+      } else walk(x.children ?? [], x.name, x.id);
+    }
+  };
+  walk(d.tree ?? [], '', '');
+  return out;
+}
+
+export function allStepIds(tree: LearnNode[] | null | undefined): string[] {
+  const ids: string[] = [];
+  const walk = (nodes: LearnNode[]) => {
+    for (const x of nodes) {
+      if (x.type === 'step') ids.push(x.id);
+      else walk(x.children ?? []);
+    }
+  };
+  walk(tree ?? []);
+  return ids;
 }
 
 // ---------- Lecture ----------

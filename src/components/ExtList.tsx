@@ -25,7 +25,11 @@ export function ExtList({ entries }: { entries: ExtEntry[] }) {
         );
         return (
           <li key={e.key} className={`ext ext-${e.kind}` + (e.done ? ' is-done' : '')}>
-            {e.url ? (
+            {e.onClick ? (
+              <button type="button" className="ext-btn" onClick={e.onClick}>
+                {body}
+              </button>
+            ) : e.url ? (
               <a href={e.url} target="_blank" rel="noopener noreferrer">
                 {body}
               </a>
