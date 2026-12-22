@@ -2048,6 +2048,7 @@ mark {
 .ext-maison { --ext: #c9a6dd; }
 .ext-learn { --ext: #e8a0b8; }
 .ext-chien { --ext: #e5b06a; }
+.ext-revente { --ext: #f0b58a; }
 
 .ext-main {
   display: flex;

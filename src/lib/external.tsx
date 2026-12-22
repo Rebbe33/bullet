@@ -2,12 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getSupabase } from './supabase';
-import { addDaysISO, daysBetween, paceLabel, type CatchupItem, type LearnLine } from './ext-logic';
+import { addDaysISO, daysBetween, paceLabel, type CatchupItem, type LearnLine, type ResaleData } from './ext-logic';
 import { todayISO } from './dates';
 
 export interface ExtEntry {
   key: string;
-  kind: 'gite' | 'menage' | 'plantes' | 'maison' | 'learn' | 'chien';
+  kind: 'gite' | 'menage' | 'plantes' | 'maison' | 'learn' | 'chien' | 'revente';
   icon: string;
   title: string;
   detail?: string[];
@@ -71,7 +71,19 @@ const URLS = {
   maison: process.env.NEXT_PUBLIC_URL_MENAGE,
   learn: process.env.NEXT_PUBLIC_URL_APPRENTISSAGE,
   chien: process.env.NEXT_PUBLIC_URL_VANYA,
+  revente: process.env.NEXT_PUBLIC_RESALE_APP_URL,
 };
+
+/** Fiche d'un article dans l'appli revente (tolère un « / » en trop à la fin de l'adresse) */
+const resaleUrl = (id?: string) => {
+  const base = URLS.revente?.trim().replace(/\/+$/, '');
+  if (!base) return undefined;
+  return id ? `${base}/objet/${id}` : base;
+};
+
+/** Combien de lignes de revente dans l'agenda avant « + N autres » */
+const RESALE_MAX_LINES = 5;
+const RESALE_CACHE_KEY = 'bullet_ext_revente';
 
 /** Adresse de SkillForge avec des paramètres (ouvre directement le bon cours / écran) */
 function withParams(base: string | undefined, params: Record<string, string>): string | undefined {
@@ -90,6 +102,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
   const [gites, setGites] = useState<GiteRes[]>([]);
   const [plantes, setPlantes] = useState<Plantes | null>(null);
   const [learn, setLearn] = useState<LearnData | null>(null);
+  const [revente, setRevente] = useState<ResaleData | null>(null);
   const [maison, setMaison] = useState<{ total: number; restantes: number } | null>(null);
   const [dogs, setDogs] = useState<DogReminder[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -97,6 +110,13 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
   // « jour léger » : 1 pas par cours au lieu de l'objectif complet, mémorisé pour la journée sur cet appareil
   const [lightDay, setLightDay] = useState<string | null>(null);
   useEffect(() => {
+    // revente : on affiche tout de suite la dernière version connue, puis elle se met à jour
+    try {
+      const c = localStorage.getItem(RESALE_CACHE_KEY);
+      if (c) setRevente(JSON.parse(c) as ResaleData);
+    } catch {
+      /* cache illisible : on ignore */
+    }
     try {
       setLightDay(localStorage.getItem('bullet_learn_light'));
     } catch {
@@ -139,7 +159,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       const res = await fetch('/api/ext/agenda', {
         headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
       });
-      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; maison?: { total: number; restantes: number } | null; apprendre?: LearnData | null; errors?: string[]; error?: string };
+      const j = (await res.json()) as { gites?: GiteRes[]; plantes?: Plantes | null; maison?: { total: number; restantes: number } | null; apprendre?: LearnData | null; revente?: ResaleData | null; errors?: string[]; error?: string };
       if (!res.ok) {
         // 503 = pas encore configuré : on reste discret
         if (res.status !== 503) errs.push(j.error ?? 'liaison projet A');
@@ -148,6 +168,14 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
         setPlantes(j.plantes ?? null);
         setMaison(j.maison ?? null);
         setLearn(j.apprendre ?? null);
+        if (j.revente) {
+          setRevente(j.revente);
+          try {
+            localStorage.setItem(RESALE_CACHE_KEY, JSON.stringify(j.revente));
+          } catch {
+            /* idem */
+          }
+        }
         errs.push(...(j.errors ?? []));
       }
     } catch {
@@ -336,6 +364,37 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
           });
       }
 
+      if (iso === today && revente && (revente.prices.length > 0 || revente.steps.length > 0)) {
+        const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
+        // rappels de prix d'abord, puis les prochaines étapes ; au plus RESALE_MAX_LINES lignes, puis « + N autres »
+        const lines: ExtEntry[] = [
+          ...revente.prices.map((p): ExtEntry => ({
+            key: `rv-price-${p.listingId}`,
+            kind: 'revente',
+            icon: '🏷️',
+            title: `${cut(p.item, 40)}${p.platform ? ` (${p.platform})` : ''} : vérifier / baisser le prix`,
+            late: p.late > 0 ? `en retard de ${p.late} j` : undefined,
+            url: resaleUrl(p.itemId),
+          })),
+          ...revente.steps.map((st): ExtEntry => ({
+            key: `rv-step-${st.itemId}`,
+            kind: 'revente',
+            icon: '📦',
+            title: `${cut(st.item, 40)} : ${cut(st.label, 70)}`,
+            url: resaleUrl(st.itemId),
+          })),
+        ];
+        out.push(...lines.slice(0, RESALE_MAX_LINES));
+        if (lines.length > RESALE_MAX_LINES)
+          out.push({
+            key: 'rv-more',
+            kind: 'revente',
+            icon: '🛍️',
+            title: `+ ${lines.length - RESALE_MAX_LINES} autre${lines.length - RESALE_MAX_LINES > 1 ? 's' : ''}`,
+            url: resaleUrl(),
+          });
+      }
+
       for (const d of dogs) {
         const overdue = d.date_prochain_rappel < today;
         if (d.date_prochain_rappel === iso || (iso === today && overdue)) {
@@ -351,7 +410,7 @@ export function ExternalProvider({ children }: { children: ReactNode }) {
       }
       return out;
     },
-    [gites, plantes, maison, learn, dogs, lightDay, toggleLight, showDetail]
+    [gites, plantes, maison, learn, revente, dogs, lightDay, toggleLight, showDetail]
   );
 
   const value = useMemo(

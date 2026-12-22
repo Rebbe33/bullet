@@ -486,6 +486,110 @@ export function allStepIds(tree: LearnNode[] | null | undefined): string[] {
   return ids;
 }
 
+// ---------- Revente (Resale Tracker) ----------
+
+/** Nombre de jours avant le rappel « vérifier / baisser le prix » (à partir de la mise en vente ou de la dernière baisse) */
+export const RESALE_PRICE_DELAY_DAYS = 14;
+
+export interface ResaleItem {
+  id: string;
+  name: string;
+  status: string;
+  acquisition_date: string | null;
+}
+export interface ResaleTask {
+  item_id: string;
+  label: string;
+  phase_position: number | null;
+  position: number | null;
+}
+export interface ResaleListing {
+  id: string;
+  item_id: string;
+  platform: string | null;
+  listed_at: string | null;
+  status: string;
+}
+export interface ResaleHistory {
+  listing_id: string;
+  changed_at: string | null;
+}
+
+/** Prochaine étape non cochée d'un article */
+export interface ResaleStep {
+  itemId: string;
+  item: string;
+  label: string;
+}
+/** Annonce dont le prix est à vérifier */
+export interface ResalePrice {
+  itemId: string;
+  listingId: string;
+  item: string;
+  platform: string;
+  /** date à partir de laquelle le rappel s'affiche */
+  due: string;
+  /** jours de retard (0 = c'est aujourd'hui) */
+  late: number;
+}
+export interface ResaleData {
+  prices: ResalePrice[];
+  steps: ResaleStep[];
+}
+
+const day10 = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
+
+/** Une ligne par article en stock / en vente : la première étape non cochée (phase_position, puis position) */
+export function resaleNextSteps(items: ResaleItem[], undoneTasks: ResaleTask[]): ResaleStep[] {
+  const best = new Map<string, ResaleTask>();
+  for (const t of undoneTasks) {
+    const cur = best.get(t.item_id);
+    const a = [t.phase_position ?? 0, t.position ?? 0];
+    const b = cur ? [cur.phase_position ?? 0, cur.position ?? 0] : null;
+    if (!b || a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])) best.set(t.item_id, t);
+  }
+  return items
+    .filter((i) => (i.status === 'en_stock' || i.status === 'en_vente') && best.has(i.id))
+    .sort(
+      (x, y) =>
+        (x.status === y.status ? 0 : x.status === 'en_vente' ? -1 : 1) ||
+        day10(x.acquisition_date).localeCompare(day10(y.acquisition_date)) ||
+        x.name.localeCompare(y.name, 'fr')
+    )
+    .map((i) => ({ itemId: i.id, item: i.name, label: best.get(i.id)!.label }));
+}
+
+/**
+ * Rappels de prix : annonce « actif » sur un article « en_vente ». Date de référence = la plus récente entre
+ * la mise en ligne et la dernière modification de prix ; le rappel s'affiche à partir de référence + délai.
+ * Il disparaît tout seul quand le prix change (le compteur repart), que l'article est vendu ou l'annonce pausée/retirée.
+ */
+export function resalePriceReminders(
+  items: ResaleItem[],
+  listings: ResaleListing[],
+  history: ResaleHistory[],
+  today: string,
+  delay = RESALE_PRICE_DELAY_DAYS
+): ResalePrice[] {
+  const sale = new Map(items.filter((i) => i.status === 'en_vente').map((i) => [i.id, i]));
+  const lastChange = new Map<string, string>();
+  for (const h of history) {
+    const d = day10(h.changed_at);
+    if (d && d > (lastChange.get(h.listing_id) ?? '')) lastChange.set(h.listing_id, d);
+  }
+  const out: ResalePrice[] = [];
+  for (const l of listings) {
+    const it = sale.get(l.item_id);
+    if (!it || l.status !== 'actif') continue;
+    const ref = [day10(l.listed_at), lastChange.get(l.id) ?? ''].sort().pop() || '';
+    if (!ref) continue;
+    const due = addDaysISO(ref, delay);
+    if (due > today) continue;
+    out.push({ itemId: it.id, listingId: l.id, item: it.name, platform: l.platform ?? '', due, late: daysBetween(due, today) });
+  }
+  return out.sort((a, b) => a.due.localeCompare(b.due) || a.item.localeCompare(b.item, 'fr'));
+}
+
 // ---------- Lecture ----------
 
 /** Niveau d'intensité (0 = rien) selon les pages lues dans la journée */

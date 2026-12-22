@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { clientA, userContext } from '@/lib/server-ext';
+import { loadResale } from '@/lib/resale-server';
 import { loadCatchup, loadDomains, loadPlan, type Catchup } from '@/lib/learn-server';
 import { loadGites } from '@/lib/gites-server';
 import { addDaysISO } from '@/lib/ext-logic';
-import { learnActivity, learnLines, learnStreak, parisDate, plantsDue, type LearnLine, type PlantTask } from '@/lib/ext-logic';
+import { learnActivity, learnLines, type ResaleData, learnStreak, parisDate, plantsDue, type LearnLine, type PlantTask } from '@/lib/ext-logic';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,8 +33,9 @@ export async function GET(req: Request) {
           revisions: { due: number; reviewedToday: number } | null;
         })
       | null;
+    revente: ResaleData | null;
     errors: string[];
-  } = { today, gites: [], plantes: null, maison: null, apprendre: null, errors: [] };
+  } = { today, gites: [], plantes: null, maison: null, apprendre: null, revente: null, errors: [] };
 
   // ----- Gîtes -----
   try {
@@ -64,6 +66,13 @@ export async function GET(req: Request) {
     out.maison = { total: rows.length, restantes: rows.filter((r) => !r.date_faite).length };
   } catch (e) {
     out.errors.push('ménage : ' + (e instanceof Error ? e.message : String(e)));
+  }
+
+  // ----- Revente (Resale Tracker) : prochaine étape par article + rappels de prix, lecture seule -----
+  try {
+    out.revente = await loadResale(a, today);
+  } catch (e) {
+    out.errors.push('revente : ' + (e instanceof Error ? e.message : String(e)));
   }
 
   // ----- Apprentissage (SkillForge) : cours de fond + découverte du jour -----

@@ -8,6 +8,7 @@ import { clientA } from '@/lib/server-ext';
 import { loadGites, type GiteEntry } from '@/lib/gites-server';
 import { learnActivity, learnLines, learnStreak, type LearnLine } from '@/lib/ext-logic';
 import { loadDomains, loadPlan } from '@/lib/learn-server';
+import { loadResale } from '@/lib/resale-server';
 import type { Birthday } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -178,6 +179,28 @@ export async function GET(req: Request) {
           ].filter(Boolean);
           for (const s of userSubs)
             await push(s, { title: '📚 Un petit pas aujourd\'hui ?', body: lines.join('\n'), tag: 'learn-eve', url: '/agenda' });
+        }
+      }
+    }
+
+    // 4c) revente : rappel de prix (uniquement les prix, pas les étapes). Un seul message par jour, à partir de 9h :
+    //     le jour où le rappel apparaît, puis une fois par semaine tant que le prix n'a pas bougé
+    if (now.minutes >= 9 * 60 && now.minutes < 20 * 60 && now.minutes % 30 < 5) {
+      const key = `resale:${uid}:${now.date}`;
+      const { data: already } = await sb.from('bullet_reminders_sent').select('key').eq('key', key).maybeSingle();
+      if (!already) {
+        try {
+          const a = clientA();
+          const r = a ? await loadResale(a, now.date) : null;
+          const due = (r?.prices ?? []).filter((p) => p.late % 7 === 0);
+          if (due.length && (await claim(key))) {
+            const lines = due.slice(0, 4).map((p) => `${p.item}${p.platform ? ` (${p.platform})` : ''}`);
+            if (due.length > 4) lines.push(`+ ${due.length - 4} autre${due.length - 4 > 1 ? 's' : ''}`);
+            for (const s of userSubs)
+              await push(s, { title: '🏷️ Prix à vérifier / baisser', body: lines.join('\n'), tag: 'resale', url: '/agenda' });
+          }
+        } catch {
+          /* revente indisponible : pas de rappel, rien de bloquant */
         }
       }
     }
