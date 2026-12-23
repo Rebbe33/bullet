@@ -26,6 +26,7 @@ import { ExtList } from '@/components/ExtList';
 import { useExternal, type ExtEntry } from '@/lib/external';
 import { TrackProvider } from '@/lib/track';
 import { DayTracker, MonthHabits, WeekHabits } from '@/components/DayTracker';
+import { PotagerCard } from '@/components/PotagerCard';
 
 type Mode = 'jour' | 'semaine' | 'mois';
 
@@ -461,6 +462,7 @@ function AgendaInner() {
 
       {mode === 'jour' && (
         <>
+          {anchor === today && <PotagerCard />}
           <Block
             title={anchor === today ? "Aujourd'hui" : 'Ce jour'}
             items={at('day', anchor)}

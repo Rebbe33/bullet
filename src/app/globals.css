@@ -2347,3 +2347,46 @@ mark {
 .plan-row button { flex: none; padding: 4px 8px; }
 .plan-add { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .plan-add select { flex: 1; min-width: 160px; width: auto; }
+
+/* ----- Encart Potager (agenda du jour, lecture seule) ----- */
+.potager {
+  background: var(--card);
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-left: 4px solid var(--ok);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.potager-empty { color: var(--muted); }
+.potager-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.potager-caret { color: var(--muted); }
+.potager-body { display: grid; gap: 8px; margin-top: 8px; }
+.potager-group {
+  border-radius: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+.potager-group.prio-haute { background: var(--warn-soft); border-color: var(--warn); }
+.potager-group.prio-normale { background: var(--accent-soft); border-color: transparent; }
+.potager-gtitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.potager-parcelle { color: var(--muted); font-size: 0.85em; }
+.potager-flag { color: var(--warn); font-size: 0.8em; font-weight: 600; }
+.potager-group ul { margin: 6px 0 0; padding-left: 18px; }
+.potager-group li { display: flex; flex-direction: column; margin: 2px 0; }
+.potager-detail { color: var(--muted); font-size: 0.85em; }
+.potager-reportees { margin: 0; color: var(--muted); font-size: 0.85em; }
+.potager-link { align-self: flex-start; font-size: 0.9em; color: var(--accent); }
+.potager-off { margin: 0 0 12px; color: var(--muted); font-size: 0.85em; }
